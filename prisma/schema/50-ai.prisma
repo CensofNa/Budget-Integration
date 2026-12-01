@@ -1,0 +1,42 @@
+// AI gateway (src/modules/ai). Per-company switch + monthly token cap, and a usage ledger
+// that the cap is enforced against. No row in ai_company_settings = defaults from env.
+
+model AiCompanySettings {
+  id              String  @id @default(uuid()) @db.Uuid
+  companyId       String  @unique @map("company_id") @db.Uuid
+  isEnabled       Boolean @default(true) @map("is_enabled")
+  /// null = use env AI_DEFAULT_MONTHLY_TOKEN_CAP
+  monthlyTokenCap Int?    @map("monthly_token_cap")
+
+  createdBy String?  @map("created_by") @db.Uuid
+  updatedBy String?  @map("updated_by") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@map("ai_company_settings")
+}
+
+model AiUsageLog {
+  id           String   @id @default(uuid()) @db.Uuid
+  companyId    String   @map("company_id") @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  propertyId   String?  @map("property_id") @db.Uuid
+  /// e.g. income-copilot, gpr-assistant, scenario-chat, coa-mapper, owner-validator, admin-test
+  feature      String   @db.VarChar(64)
+  provider     String   @db.VarChar(32)
+  model        String?  @db.VarChar(128)
+  inputTokens  Int      @default(0) @map("input_tokens")
+  outputTokens Int      @default(0) @map("output_tokens")
+  /// SUCCESS | ERROR
+  status       String   @db.VarChar(16)
+  errorCode    String?  @map("error_code") @db.VarChar(64)
+  latencyMs    Int      @map("latency_ms")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, createdAt])
+  @@map("ai_usage_logs")
+}

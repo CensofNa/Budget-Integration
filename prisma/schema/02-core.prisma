@@ -291,6 +291,8 @@ model Company {
   auditCreatedByUser             User?                         @relation("CompanyCreatedBy", fields: [auditCreatedByUserId], references: [id])
   auditModifiedByUser            User?                         @relation("CompanyModifiedBy", fields: [auditModifiedByUserId], references: [id])
   microsoftEntraConfig           CompanyMicrosoftEntraConfig?
+  aiCompanySettings              AiCompanySettings?
+  aiUsageLogs                    AiUsageLog[]
   integrationPlugins             IntegrationPlugin[]
   integrationSources             IntegrationSource[]
   integrationSyncRuns            IntegrationSyncRun[]
