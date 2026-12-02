@@ -40,3 +40,45 @@ model AiUsageLog {
   @@index([companyId, createdAt])
   @@map("ai_usage_logs")
 }
+
+// T-12 CoA mapper. Embeddings are cached per account text (content_hash = sha256(model + text)),
+// so renamed/overridden accounts re-embed automatically. Stored as pgvector vector(1536); the top-K
+// search is an exact KNN over the company's rows in SQL (index on company_id). No HNSW: per-company
+// sets are small, filtered searches stay exact, and Prisma can't represent an HNSW index.
+model CoaAccountEmbedding {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  coaId       String   @map("coa_id") @db.Uuid
+  contentHash String   @map("content_hash") @db.VarChar(64)
+  model       String   @db.VarChar(128)
+  embedding   Unsupported("vector(1536)") // pgvector; read/written via raw SQL only
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, coaId, contentHash])
+  @@index([companyId])
+  @@map("coa_account_embeddings")
+}
+
+// Company learning memory: "this T-12 label maps to this account" for a template (and owner).
+// owner_key = normalised owner name, '' for company-wide rules.
+model CoaMappingMemory {
+  id              String   @id @default(uuid()) @db.Uuid
+  companyId       String   @map("company_id") @db.Uuid
+  templateId      String   @map("template_id") @db.Uuid
+  ownerKey        String   @default("") @map("owner_key") @db.VarChar(255)
+  normalizedLabel String   @map("normalized_label") @db.VarChar(300)
+  coaId           String   @map("coa_id") @db.Uuid
+  /// USER (picked by hand) | AI_ACCEPTED (AI suggestion confirmed)
+  source          String   @db.VarChar(16)
+  createdBy       String?  @map("created_by") @db.Uuid
+  updatedBy       String?  @map("updated_by") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, templateId, ownerKey, normalizedLabel])
+  @@map("coa_mapping_memory")
+}

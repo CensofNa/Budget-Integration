@@ -293,6 +293,8 @@ model Company {
   microsoftEntraConfig           CompanyMicrosoftEntraConfig?
   aiCompanySettings              AiCompanySettings?
   aiUsageLogs                    AiUsageLog[]
+  coaAccountEmbeddings           CoaAccountEmbedding[]
+  coaMappingMemories             CoaMappingMemory[]
   integrationPlugins             IntegrationPlugin[]
   integrationSources             IntegrationSource[]
   integrationSyncRuns            IntegrationSyncRun[]
