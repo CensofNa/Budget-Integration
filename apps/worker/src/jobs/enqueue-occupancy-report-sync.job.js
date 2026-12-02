@@ -6,7 +6,7 @@ import { syncReportDataQueue } from "@budget-integration/integration-core";
  * 2. Transform into property_box_score_monthly & property_box_score_unit_type_monthly
  * 3. Chain resident_retention sync for the property (currentfyr)
  * 4. Transform into property_resident_retention_monthly
- * 5. Trigger project-occupancy-from-reports immediately
+ * 5. Optionally trigger project-occupancy-from-reports when projectOccupancyAnalysis=true or updateReforecast=true
  */
 export async function enqueueOccupancyReportSync(input) {
     await syncReportDataQueue.add("sync-entrata-report-data", {
@@ -17,7 +17,10 @@ export async function enqueueOccupancyReportSync(input) {
         reportCode: "box_score",
         propertyIds: [input.propertyCode],
         fiscalYear: input.budgetYear,
-        includePriorYear: input.includePriorYear ?? false
+        includePriorYear: input.includePriorYear ?? false,
+        ...(input.projectOccupancyAnalysis !== undefined ? { projectOccupancyAnalysis: input.projectOccupancyAnalysis } : {}),
+        ...(input.updateReforecast !== undefined ? { updateReforecast: input.updateReforecast } : {}),
+        ...(input.reforecastPostMonth ? { reforecastPostMonth: input.reforecastPostMonth } : {})
     }, {
         attempts: 3,
         backoff: {

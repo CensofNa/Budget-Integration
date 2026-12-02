@@ -15,5 +15,6 @@ export declare class SyncReportDataRequestDto {
     updateFiscalConfig?: boolean;
     updateReforecast?: boolean;
     reforecastPostMonth?: string;
+    projectOccupancyAnalysis?: boolean;
 }
 //# sourceMappingURL=sync-report-data-request.dto.d.ts.map

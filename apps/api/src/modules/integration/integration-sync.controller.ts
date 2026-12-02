@@ -67,6 +67,9 @@ import { syncEntrataUnitTypesJob } from "../../../../worker/src/jobs/sync-entrat
 import { transformStagedUnitTypesJob } from "../../../../worker/src/jobs/transform-staged-unit-types.job.js";
 import { syncEntrataGlTreesJob } from "../../../../worker/src/jobs/sync-entrata-gl-trees.job.js";
 import { transformStagedGlTreesJob } from "../../../../worker/src/jobs/transform-staged-gl-trees.job.js";
+import { syncEntrataReportDataJob } from "../../../../worker/src/jobs/sync-entrata-report-data.job.js";
+import { transformStagedReportDataJob } from "../../../../worker/src/jobs/transform-staged-report-data.job.js";
+import { projectOccupancyFromReportsJob } from "../../../../worker/src/jobs/project-occupancy-from-reports.job.js";
 
 function extractErrorInfo(error: unknown) {
   let statusCode = 500;
@@ -972,7 +975,11 @@ export class IntegrationSyncController {
         ...(body.fiscalYear ? { fiscalYear: body.fiscalYear } : {}),
         ...(body.includePriorYear !== undefined ? { includePriorYear: body.includePriorYear } : {}),
         ...(body.periodStart ? { periodStart: body.periodStart } : {}),
-        ...(body.periodEnd ? { periodEnd: body.periodEnd } : {})
+        ...(body.periodEnd ? { periodEnd: body.periodEnd } : {}),
+        ...(body.updateFiscalConfig !== undefined ? { updateFiscalConfig: body.updateFiscalConfig } : {}),
+        ...(body.updateReforecast !== undefined ? { updateReforecast: body.updateReforecast } : {}),
+        ...(body.reforecastPostMonth ? { reforecastPostMonth: body.reforecastPostMonth } : {}),
+        ...(body.projectOccupancyAnalysis !== undefined ? { projectOccupancyAnalysis: body.projectOccupancyAnalysis } : {})
       },
       {
         attempts: 3,
@@ -990,6 +997,300 @@ export class IntegrationSyncController {
       jobId: job.id ? String(job.id) : undefined,
       entityName: "ReportData"
     };
+  }
+
+  @Post([
+    "entrata/report-data/box_score/sync-direct",
+    "entrata/report-data/box_score/sync-now",
+    "entrata/report-data/box_score/sync-live"
+  ])
+  @ApiOperation({ summary: "Synchronously sync Entrata box_score report without queue" })
+  async syncBoxScoreDirect(
+    @Body() body: SyncReportDataRequestDto,
+    @Query("autoTransform") queryAutoTransform?: string,
+    @Query("chainResidentRetention") queryChainResidentRetention?: string
+  ) {
+    const autoTransform = queryAutoTransform !== "false";
+    const chainResidentRetention = queryChainResidentRetention === "true";
+
+    try {
+      const syncResult = await syncEntrataReportDataJob({
+        companyId: body.companyId,
+        organisationId: body.organisationId,
+        integrationSourceId: body.integrationSourceId,
+        reportCode: "box_score",
+        ...(body.filters ? { filters: body.filters } : {}),
+        ...(body.propertyIds && body.propertyIds.length > 0 ? { propertyIds: body.propertyIds } : {}),
+        ...(body.fiscalYear !== undefined ? { fiscalYear: body.fiscalYear } : {}),
+        ...(body.includePriorYear !== undefined ? { includePriorYear: body.includePriorYear } : {}),
+        ...(body.periodStart ? { periodStart: body.periodStart } : {}),
+        ...(body.periodEnd ? { periodEnd: body.periodEnd } : {}),
+        ...(body.updateFiscalConfig !== undefined ? { updateFiscalConfig: body.updateFiscalConfig } : {})
+      });
+
+      let transformResult: { transformed: number; failed: number } | null = null;
+      if (autoTransform && syncResult.recordsPendingTransform > 0) {
+        transformResult = await transformStagedReportDataJob({
+          companyId: syncResult.companyId,
+          organisationId: syncResult.organisationId,
+          integrationSourceId: syncResult.integrationSourceId,
+          syncRunId: syncResult.syncRunId,
+          reportRunId: syncResult.reportRunId,
+          reportCode: syncResult.reportCode,
+          batchSize: syncResult.transformBatchSize
+        });
+      }
+
+      const resolvedPropertyCodes =
+        syncResult.propertyCodes && syncResult.propertyCodes.length > 0
+          ? syncResult.propertyCodes
+          : (body.propertyIds ?? []);
+      const resolvedFiscalYear = syncResult.fiscalYear ?? body.fiscalYear;
+
+      let residentRetentionResult: {
+        syncRunId: string;
+        reportRunId: string;
+        recordsReceived: number;
+        recordsStaged: number;
+        recordsPendingTransform: number;
+        transformResult: { transformed: number; failed: number } | null;
+      } | null = null;
+
+      if (chainResidentRetention) {
+        const rrSync = await syncEntrataReportDataJob({
+          companyId: body.companyId,
+          organisationId: body.organisationId,
+          integrationSourceId: body.integrationSourceId,
+          reportCode: "resident_retention",
+          ...(resolvedPropertyCodes.length > 0 ? { propertyIds: resolvedPropertyCodes } : {}),
+          ...(resolvedFiscalYear !== undefined ? { fiscalYear: resolvedFiscalYear } : {}),
+          ...(body.includePriorYear !== undefined ? { includePriorYear: body.includePriorYear } : {}),
+          filters: {
+            period: { period_type: "currentfyr" },
+            summarize_by: "month",
+            consolidate_by: "no_consolidation",
+            lease_status: "all",
+            early_move_out_grace_period: "31",
+            drill_in_column: "",
+            unit_type_id: "",
+            property_floorplan_id: "",
+            month_id: "",
+            year_id: "",
+            previous_summarize_by: "",
+            show_drill_ins: "1"
+          }
+        });
+
+        let rrTransform: { transformed: number; failed: number } | null = null;
+        if (autoTransform && rrSync.recordsPendingTransform > 0) {
+          rrTransform = await transformStagedReportDataJob({
+            companyId: rrSync.companyId,
+            organisationId: rrSync.organisationId,
+            integrationSourceId: rrSync.integrationSourceId,
+            syncRunId: rrSync.syncRunId,
+            reportRunId: rrSync.reportRunId,
+            reportCode: rrSync.reportCode,
+            batchSize: rrSync.transformBatchSize
+          });
+        }
+
+        residentRetentionResult = {
+          syncRunId: rrSync.syncRunId,
+          reportRunId: rrSync.reportRunId,
+          recordsReceived: rrSync.recordsReceived,
+          recordsStaged: rrSync.recordsStaged,
+          recordsPendingTransform: rrSync.recordsPendingTransform,
+          transformResult: rrTransform
+        };
+      }
+
+      const occupancyProjections = [];
+      if (body.projectOccupancyAnalysis === true || body.updateReforecast === true) {
+        for (const propertyCode of resolvedPropertyCodes) {
+          const numericId = Number.parseInt(propertyCode, 10);
+          const property = await prisma.property.findFirst({
+            where: {
+              companyId: body.companyId,
+              organisationId: body.organisationId,
+              isDisabled: false,
+              OR: [
+                { code: propertyCode },
+                ...(Number.isInteger(numericId) && numericId > 0 ? [{ externalId: numericId }] : [])
+              ]
+            },
+            select: { id: true, budgetYear: true }
+          });
+
+          if (!property) continue;
+
+          const budgetYear =
+            resolvedFiscalYear ?? property.budgetYear ?? new Date().getUTCFullYear();
+
+          const projection = await projectOccupancyFromReportsJob({
+            companyId: body.companyId,
+            organisationId: body.organisationId,
+            integrationSourceId: body.integrationSourceId,
+            propertyId: property.id,
+            budgetYear,
+            ...(body.updateReforecast !== undefined ? { updateReforecast: body.updateReforecast } : {}),
+            ...(body.reforecastPostMonth ? { reforecastPostMonth: body.reforecastPostMonth } : {}),
+            ...(body.projectOccupancyAnalysis !== undefined
+              ? { projectOccupancyAnalysis: body.projectOccupancyAnalysis }
+              : {})
+          });
+
+          occupancyProjections.push({
+            propertyCode,
+            propertyId: property.id,
+            budgetYear,
+            ...projection
+          });
+        }
+      }
+
+      return {
+        success: true,
+        reportCode: "box_score",
+        syncRunId: syncResult.syncRunId,
+        reportRunId: syncResult.reportRunId,
+        recordsReceived: syncResult.recordsReceived,
+        recordsStaged: syncResult.recordsStaged,
+        recordsPendingTransform: syncResult.recordsPendingTransform,
+        transformed: autoTransform,
+        transformResult,
+        residentRetentionResult,
+        occupancyProjections
+      };
+    } catch (error: unknown) {
+      const { statusCode, errorMessage } = extractErrorInfo(error);
+
+      throw new HttpException(
+        {
+          success: false,
+          reportCode: "box_score",
+          statusCode,
+          message: errorMessage
+        },
+        statusCode >= 400 && statusCode < 600 ? statusCode : HttpStatus.INTERNAL_SERVER_ERROR
+      );
+    }
+  }
+
+  @Post([
+    "entrata/report-data/resident_retention/sync-direct",
+    "entrata/report-data/resident_retention/sync-now",
+    "entrata/report-data/resident_retention/sync-live"
+  ])
+  @ApiOperation({ summary: "Synchronously sync Entrata resident_retention report without queue" })
+  async syncResidentRetentionDirect(
+    @Body() body: SyncReportDataRequestDto,
+    @Query("autoTransform") queryAutoTransform?: string
+  ) {
+    const autoTransform = queryAutoTransform !== "false";
+
+    try {
+      const syncResult = await syncEntrataReportDataJob({
+        companyId: body.companyId,
+        organisationId: body.organisationId,
+        integrationSourceId: body.integrationSourceId,
+        reportCode: "resident_retention",
+        ...(body.filters ? { filters: body.filters } : {}),
+        ...(body.propertyIds && body.propertyIds.length > 0 ? { propertyIds: body.propertyIds } : {}),
+        ...(body.fiscalYear !== undefined ? { fiscalYear: body.fiscalYear } : {}),
+        ...(body.includePriorYear !== undefined ? { includePriorYear: body.includePriorYear } : {}),
+        ...(body.periodStart ? { periodStart: body.periodStart } : {}),
+        ...(body.periodEnd ? { periodEnd: body.periodEnd } : {}),
+        ...(body.updateFiscalConfig !== undefined ? { updateFiscalConfig: body.updateFiscalConfig } : {})
+      });
+
+      let transformResult: { transformed: number; failed: number } | null = null;
+      if (autoTransform && syncResult.recordsPendingTransform > 0) {
+        transformResult = await transformStagedReportDataJob({
+          companyId: syncResult.companyId,
+          organisationId: syncResult.organisationId,
+          integrationSourceId: syncResult.integrationSourceId,
+          syncRunId: syncResult.syncRunId,
+          reportRunId: syncResult.reportRunId,
+          reportCode: syncResult.reportCode,
+          batchSize: syncResult.transformBatchSize
+        });
+      }
+
+      const resolvedPropertyCodes =
+        syncResult.propertyCodes && syncResult.propertyCodes.length > 0
+          ? syncResult.propertyCodes
+          : (body.propertyIds ?? []);
+      const resolvedFiscalYear = syncResult.fiscalYear ?? body.fiscalYear;
+
+      const occupancyProjections = [];
+      if (body.projectOccupancyAnalysis === true || body.updateReforecast === true) {
+        for (const propertyCode of resolvedPropertyCodes) {
+          const numericId = Number.parseInt(propertyCode, 10);
+          const property = await prisma.property.findFirst({
+            where: {
+              companyId: body.companyId,
+              organisationId: body.organisationId,
+              isDisabled: false,
+              OR: [
+                { code: propertyCode },
+                ...(Number.isInteger(numericId) && numericId > 0 ? [{ externalId: numericId }] : [])
+              ]
+            },
+            select: { id: true, budgetYear: true }
+          });
+
+          if (!property) continue;
+
+          const budgetYear =
+            resolvedFiscalYear ?? property.budgetYear ?? new Date().getUTCFullYear();
+
+          const projection = await projectOccupancyFromReportsJob({
+            companyId: body.companyId,
+            organisationId: body.organisationId,
+            integrationSourceId: body.integrationSourceId,
+            propertyId: property.id,
+            budgetYear,
+            ...(body.updateReforecast !== undefined ? { updateReforecast: body.updateReforecast } : {}),
+            ...(body.reforecastPostMonth ? { reforecastPostMonth: body.reforecastPostMonth } : {}),
+            ...(body.projectOccupancyAnalysis !== undefined
+              ? { projectOccupancyAnalysis: body.projectOccupancyAnalysis }
+              : {})
+          });
+
+          occupancyProjections.push({
+            propertyCode,
+            propertyId: property.id,
+            budgetYear,
+            ...projection
+          });
+        }
+      }
+
+      return {
+        success: true,
+        reportCode: "resident_retention",
+        syncRunId: syncResult.syncRunId,
+        reportRunId: syncResult.reportRunId,
+        recordsReceived: syncResult.recordsReceived,
+        recordsStaged: syncResult.recordsStaged,
+        recordsPendingTransform: syncResult.recordsPendingTransform,
+        transformed: autoTransform,
+        transformResult,
+        occupancyProjections
+      };
+    } catch (error: unknown) {
+      const { statusCode, errorMessage } = extractErrorInfo(error);
+
+      throw new HttpException(
+        {
+          success: false,
+          reportCode: "resident_retention",
+          statusCode,
+          message: errorMessage
+        },
+        statusCode >= 400 && statusCode < 600 ? statusCode : HttpStatus.INTERNAL_SERVER_ERROR
+      );
+    }
   }
 
   @Post("entrata/property-closings")

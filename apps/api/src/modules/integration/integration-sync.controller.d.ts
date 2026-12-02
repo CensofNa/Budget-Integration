@@ -152,6 +152,63 @@ export declare class IntegrationSyncController {
         jobId: string | undefined;
         entityName: string;
     }>;
+    syncBoxScoreDirect(body: SyncReportDataRequestDto, queryAutoTransform?: string, queryChainResidentRetention?: string): Promise<{
+        success: boolean;
+        reportCode: string;
+        syncRunId: string;
+        reportRunId: string;
+        recordsReceived: number;
+        recordsStaged: number;
+        recordsPendingTransform: number;
+        transformed: boolean;
+        transformResult: {
+            transformed: number;
+            failed: number;
+        } | null;
+        residentRetentionResult: {
+            syncRunId: string;
+            reportRunId: string;
+            recordsReceived: number;
+            recordsStaged: number;
+            recordsPendingTransform: number;
+            transformResult: {
+                transformed: number;
+                failed: number;
+            } | null;
+        } | null;
+        occupancyProjections: {
+            projectedRows: number;
+            skippedRows: number;
+            totalMasterRows: number;
+            occupancyAnalysisProjected: boolean;
+            propertyCode: string;
+            propertyId: string;
+            budgetYear: number;
+        }[];
+    }>;
+    syncResidentRetentionDirect(body: SyncReportDataRequestDto, queryAutoTransform?: string): Promise<{
+        success: boolean;
+        reportCode: string;
+        syncRunId: string;
+        reportRunId: string;
+        recordsReceived: number;
+        recordsStaged: number;
+        recordsPendingTransform: number;
+        transformed: boolean;
+        transformResult: {
+            transformed: number;
+            failed: number;
+        } | null;
+        occupancyProjections: {
+            projectedRows: number;
+            skippedRows: number;
+            totalMasterRows: number;
+            occupancyAnalysisProjected: boolean;
+            propertyCode: string;
+            propertyId: string;
+            budgetYear: number;
+        }[];
+    }>;
     syncPropertyClosingsDirect(body: SyncPropertyClosingsRequestDto): Promise<{
         success: boolean;
         syncedCount: number;

@@ -2,23 +2,16 @@ import { prisma } from "@budget-integration/database";
 import {
   PgBossWorker as Worker,
   QueueNames,
-  createLogger
+  createLogger,
+  type ProjectOccupancyFromReportsJobData
 } from "@budget-integration/integration-core";
 
 import { projectOccupancyFromReportsJob } from "../jobs/project-occupancy-from-reports.job.js";
 
 const logger = createLogger("rent-details-service", prisma);
 
-interface ProjectOccupancyJobData {
-  companyId: string;
-  organisationId: string;
-  integrationSourceId: string;
-  propertyId: string;
-  budgetYear: number;
-}
-
 export const projectOccupancyFromReportsWorker =
-  new Worker<ProjectOccupancyJobData>(
+  new Worker<ProjectOccupancyFromReportsJobData>(
     QueueNames.ProjectOccupancyFromReports,
     async (job) => {
       await logger.info(
@@ -48,7 +41,16 @@ export const projectOccupancyFromReportsWorker =
       }
 
       try {
-        const result = await projectOccupancyFromReportsJob(job.data);
+        const result = await projectOccupancyFromReportsJob({
+          companyId: job.data.companyId,
+          organisationId: job.data.organisationId,
+          integrationSourceId: job.data.integrationSourceId,
+          propertyId: job.data.propertyId,
+          budgetYear: job.data.budgetYear,
+          ...(job.data.updateReforecast !== undefined ? { updateReforecast: job.data.updateReforecast } : {}),
+          ...(job.data.reforecastPostMonth ? { reforecastPostMonth: job.data.reforecastPostMonth } : {}),
+          ...(job.data.projectOccupancyAnalysis !== undefined ? { projectOccupancyAnalysis: job.data.projectOccupancyAnalysis } : {})
+        });
 
         await logger.info(
           `ProjectOccupancy completed for property ${job.data.propertyId}: ${result.projectedRows} rows projected, ${result.skippedRows} skipped`,

@@ -94,6 +94,7 @@ export interface SyncReportDataJobData extends BaseIntegrationJobData {
   updateFiscalConfig?: boolean | undefined;
   updateReforecast?: boolean | undefined;
   reforecastPostMonth?: string | undefined;
+  projectOccupancyAnalysis?: boolean | undefined;
 }
 
 export interface TransformReportDataStagingJobData extends BaseIntegrationJobData {
@@ -107,6 +108,7 @@ export interface TransformReportDataStagingJobData extends BaseIntegrationJobDat
   fiscalYear?: number | undefined;
   updateReforecast?: boolean | undefined;
   reforecastPostMonth?: string | undefined;
+  projectOccupancyAnalysis?: boolean | undefined;
 }
 
 export interface SyncGlTreeJobData extends BaseIntegrationJobData {
@@ -146,6 +148,7 @@ export interface ProjectOccupancyFromReportsJobData extends BaseIntegrationJobDa
   budgetYear: number;
   updateReforecast?: boolean | undefined;
   reforecastPostMonth?: string | undefined;
+  projectOccupancyAnalysis?: boolean | undefined;
 }
 
 export interface ProjectBudgetActualSnapshotsJobData extends BaseIntegrationJobData {
