@@ -113,7 +113,8 @@ export const syncReportDataWorker = new Worker<SyncReportDataJobData>(
             ...(resolvedPropertyCodes ? { propertyCodes: resolvedPropertyCodes } : {}),
             ...(resolvedFiscalYear !== undefined ? { fiscalYear: resolvedFiscalYear } : {}),
             ...(job.data.updateReforecast !== undefined ? { updateReforecast: job.data.updateReforecast } : {}),
-            ...(job.data.reforecastPostMonth ? { reforecastPostMonth: job.data.reforecastPostMonth } : {})
+            ...(job.data.reforecastPostMonth ? { reforecastPostMonth: job.data.reforecastPostMonth } : {}),
+            ...(job.data.projectOccupancyAnalysis !== undefined ? { projectOccupancyAnalysis: job.data.projectOccupancyAnalysis } : {})
           },
           {
             attempts: 3,
@@ -168,6 +169,7 @@ export const syncReportDataWorker = new Worker<SyncReportDataJobData>(
               ...(resolvedFiscalYear !== undefined ? { fiscalYear: resolvedFiscalYear } : {}),
               ...(job.data.updateReforecast !== undefined ? { updateReforecast: job.data.updateReforecast } : {}),
               ...(job.data.reforecastPostMonth ? { reforecastPostMonth: job.data.reforecastPostMonth } : {}),
+              ...(job.data.projectOccupancyAnalysis !== undefined ? { projectOccupancyAnalysis: job.data.projectOccupancyAnalysis } : {}),
               filters: {
                 period: {
                   period_type: "currentfyr"

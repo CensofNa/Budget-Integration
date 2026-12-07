@@ -25,7 +25,16 @@ export const projectOccupancyFromReportsWorker = new Worker(QueueNames.ProjectOc
         return;
     }
     try {
-        const result = await projectOccupancyFromReportsJob(job.data);
+        const result = await projectOccupancyFromReportsJob({
+            companyId: job.data.companyId,
+            organisationId: job.data.organisationId,
+            integrationSourceId: job.data.integrationSourceId,
+            propertyId: job.data.propertyId,
+            budgetYear: job.data.budgetYear,
+            ...(job.data.updateReforecast !== undefined ? { updateReforecast: job.data.updateReforecast } : {}),
+            ...(job.data.reforecastPostMonth ? { reforecastPostMonth: job.data.reforecastPostMonth } : {}),
+            ...(job.data.projectOccupancyAnalysis !== undefined ? { projectOccupancyAnalysis: job.data.projectOccupancyAnalysis } : {})
+        });
         await logger.info(`ProjectOccupancy completed for property ${job.data.propertyId}: ${result.projectedRows} rows projected, ${result.skippedRows} skipped`, {
             action: "WORKER_PROJECT_OCCUPANCY_COMPLETED",
             entityName: "Occupancy",

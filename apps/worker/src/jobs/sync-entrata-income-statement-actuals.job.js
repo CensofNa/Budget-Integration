@@ -610,7 +610,13 @@ export async function syncEntrataIncomeStatementActualsJob(data) {
             },
         }).catch((err) => console.warn("[WARN] Could not upsert initial process run:", err.message));
     }
-    for (const syncProperty of propertySelection.properties) {
+    const rawFetchConcurrency = asNumber(syncSettings.fetchConcurrency) ??
+        Number(process.env.ENTRATA_INCOME_STATEMENT_FETCH_CONCURRENCY ?? 3);
+    const fetchConcurrency = Math.max(1, Math.min(6, Number.isFinite(rawFetchConcurrency) ? Math.floor(rawFetchConcurrency) : 3));
+    const concurrencyMsg = `[INFO] Starting Entrata Income Statement fetch for ${totalProperties} properties (concurrency=${fetchConcurrency}, minDelayMs=${asNumber(syncSettings.minDelayMs) ?? 1200})...`;
+    console.log(concurrencyMsg);
+    data.onProgress?.(concurrencyMsg);
+    const syncSingleProperty = async (syncProperty, propertyIndex) => {
         const sourcePropertyId = syncProperty.propertyCode;
         const propertyId = syncProperty.propertyId;
         const propertyCode = syncProperty.propertyCode;
@@ -654,9 +660,9 @@ export async function syncEntrataIncomeStatementActualsJob(data) {
                 : getTrailingPeriodsFromFiscalYearStart(propertyMonthEnd, fiscalYearStartMonth));
         const propertyPmFilterValue = `${String(propertyMonthEnd.getUTCMonth() + 1).padStart(2, "0")}/${propertyMonthEnd.getUTCFullYear()}`;
         const reportLogId = randomUUID();
-        const requestId = String(Date.now());
+        const requestId = `${Date.now()}-${propertyIndex}`;
         const propDisplayName = syncProperty.propertyName || propertyCode;
-        const currentIdx = processedProperties + 1;
+        const currentIdx = propertyIndex + 1;
         const callingMsg = `[INFO] [${currentIdx}/${totalProperties}] Calling Entrata for ${propDisplayName} (code: ${propertyCode})...`;
         console.log(callingMsg);
         data.onProgress?.(callingMsg);
@@ -805,9 +811,19 @@ export async function syncEntrataIncomeStatementActualsJob(data) {
         }
         catch (error) {
             failedCount += 1;
-            const catchMsg = `[ERROR] [${processedProperties + 1}/${totalProperties}] Failed for ${syncProperty.propertyName || syncProperty.propertyCode}: ${error instanceof Error ? error.message : String(error)}`;
-            data.onProgress?.(catchMsg);
             const errorMessage = error instanceof Error ? error.message : JSON.stringify(error);
+            const catchMsg = `[ERROR] [${currentIdx}/${totalProperties}] Failed for ${propDisplayName}: ${errorMessage}`;
+            data.onProgress?.(catchMsg);
+            await prisma.integrationPropertyProcessRun.updateMany({
+                where: {
+                    syncRunId,
+                    sourcePropertyId,
+                },
+                data: {
+                    status: "FAILED",
+                    errorMessage,
+                },
+            }).catch(() => undefined);
             await prisma.integrationReportApiLog.create({
                 data: {
                     id: reportLogId,
@@ -862,7 +878,18 @@ export async function syncEntrataIncomeStatementActualsJob(data) {
                 remainingProperties: totalProperties - processedProperties,
             });
         }
-    }
+    };
+    let nextIndex = 0;
+    const workerCount = Math.min(fetchConcurrency, propertySelection.properties.length);
+    await Promise.all(Array.from({ length: workerCount }, async () => {
+        while (nextIndex < propertySelection.properties.length) {
+            const idx = nextIndex++;
+            const prop = propertySelection.properties[idx];
+            if (!prop)
+                continue;
+            await syncSingleProperty(prop, idx);
+        }
+    }));
     const finalSyncRunStatus = data.autoProcess
         ? (failedCount > 0 ? "PROCESSING_WITH_ERRORS" : "PROCESSING")
         : (failedCount > 0 && successfulCount > 0

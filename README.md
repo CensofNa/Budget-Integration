@@ -309,9 +309,12 @@ Base URL: `http://<host>:3003/integration-sync`
 | :--- | :--- | :--- | :--- |
 | `GET` | `/health` | `http://<host>:3003/integration-sync/health` | Health check ping |
 | `GET` | `/logs` | `http://<host>:3003/integration-sync/logs` | Query paginated integration logs |
-| `POST` | `/entrata/report-data/box_score` | `http://<host>:3003/integration-sync/entrata/report-data/box_score` | Enqueue Box Score report sync (`getReportData`) |
-| `POST` | `/entrata/report-data/resident_retention` | `http://<host>:3003/integration-sync/entrata/report-data/resident_retention` | Enqueue Resident Retention report sync (`getReportData`) |
-| `POST` | `/entrata/occupancy/project` | `http://<host>:3003/integration-sync/entrata/occupancy/project` | Project Box Score and Retention data into proforma occupancy tables |
+| `POST` | `/entrata/report-data/box_score` | `http://<host>:3003/integration-sync/entrata/report-data/box_score` | Enqueue Box Score report sync (`getReportData`, asynchronous) |
+| `POST` | `/entrata/report-data/box_score/sync-direct` | `http://<host>:3003/integration-sync/entrata/report-data/box_score/sync-direct` | **Synchronous Direct Sync** for Box Score (optional `?autoTransform=true`, `?chainResidentRetention=false`) |
+| `POST` | `/entrata/report-data/resident_retention` | `http://<host>:3003/integration-sync/entrata/report-data/resident_retention` | Enqueue Resident Retention report sync (`getReportData`, asynchronous) |
+| `POST` | `/entrata/report-data/resident_retention/sync-direct` | `http://<host>:3003/integration-sync/entrata/report-data/resident_retention/sync-direct` | **Synchronous Direct Sync** for Resident Retention (optional `?autoTransform=true`) |
+| `POST` | `/entrata/occupancy/project` | `http://<host>:3003/integration-sync/entrata/occupancy/project` | Enqueue optional Occupancy Analysis / Reforecast projection (`projectOccupancyAnalysis=true` / `updateReforecast=true`) |
+| `POST` | `/entrata/occupancy/project-direct` | `http://<host>:3003/integration-sync/entrata/occupancy/project-direct` | **Synchronous Direct Projection** for Occupancy Analysis / Reforecast without queue |
 
 ---
 

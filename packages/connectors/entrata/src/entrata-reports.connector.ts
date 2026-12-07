@@ -27,12 +27,17 @@ export class EntrataReportsConnector extends BaseEntrataConnector {
   async fetchReportData(
     options: FetchEntrataReportDataOptions
   ): Promise<unknown> {
+    const defaultTimeoutMs =
+      options.reportName === "balance_sheet" || options.reportName === "income_statement"
+        ? 120000
+        : 60000;
+
     return this.makeRequest({
       endpointPath: "reports",
       methodName: "getReportData",
       methodVersion: options.methodVersion ?? "r2",
       requestId: options.requestId,
-      timeoutMs: options.timeoutMs ?? (options.reportName === "balance_sheet" ? 120000 : 30000),
+      timeoutMs: options.timeoutMs ?? defaultTimeoutMs,
       maxRetries: options.maxRetries ?? 3,
       retryBaseDelayMs: options.retryBaseDelayMs ?? 60000,
       params: {

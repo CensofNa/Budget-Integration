@@ -25,6 +25,7 @@ export class SyncReportDataRequestDto {
     updateFiscalConfig;
     updateReforecast;
     reforecastPostMonth;
+    projectOccupancyAnalysis;
 }
 __decorate([
     ApiProperty({ type: String, description: "The UUID of the company" }),
@@ -90,4 +91,8 @@ __decorate([
     ApiPropertyOptional({ type: String, description: "Optional reforecast cutoff month (e.g. 2026-10 or 2026-10-31) to lock and sync actuals through" }),
     __metadata("design:type", String)
 ], SyncReportDataRequestDto.prototype, "reforecastPostMonth", void 0);
+__decorate([
+    ApiPropertyOptional({ type: Boolean, default: false, description: "Whether to project transformed Box Score & Resident Retention data into Occupancy Analysis tables (default: false)" }),
+    __metadata("design:type", Boolean)
+], SyncReportDataRequestDto.prototype, "projectOccupancyAnalysis", void 0);
 //# sourceMappingURL=sync-report-data-request.dto.js.map

@@ -48,4 +48,7 @@ export class SyncReportDataRequestDto {
 
   @ApiPropertyOptional({ type: String, description: "Optional reforecast cutoff month (e.g. 2026-10 or 2026-10-31) to lock and sync actuals through" })
   reforecastPostMonth?: string;
+
+  @ApiPropertyOptional({ type: Boolean, default: false, description: "Whether to project transformed Box Score & Resident Retention data into Occupancy Analysis tables (default: false)" })
+  projectOccupancyAnalysis?: boolean;
 }

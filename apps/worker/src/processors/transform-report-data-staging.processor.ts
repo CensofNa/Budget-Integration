@@ -131,6 +131,7 @@ export const transformReportDataStagingWorker =
                 ...(job.data.fiscalYear !== undefined ? { fiscalYear: job.data.fiscalYear } : {}),
                 ...(job.data.updateReforecast !== undefined ? { updateReforecast: job.data.updateReforecast } : {}),
                 ...(job.data.reforecastPostMonth ? { reforecastPostMonth: job.data.reforecastPostMonth } : {}),
+                ...(job.data.projectOccupancyAnalysis !== undefined ? { projectOccupancyAnalysis: job.data.projectOccupancyAnalysis } : {}),
                 filters: {
                   period: {
                     period_type: "currentfyr"
@@ -161,78 +162,102 @@ export const transformReportDataStagingWorker =
           }
         }
 
-        // 2. After resident_retention transformation: chain project-occupancy-from-reports immediately
+        // 2. After resident_retention transformation: chain project-occupancy-from-reports
+        //    ONLY when projectOccupancyAnalysis === true OR updateReforecast === true.
+        //    Occupancy Analysis projection is temporarily stopped by default and is now optional.
         if (job.data.reportCode === "resident_retention") {
-          const propertyCodes = await resolvePropertyCodesForReport(job.data);
-          await logger.info(
-            `resident_retention transformation completed; triggering occupancy projection for ${propertyCodes.length} property(s)`,
-            {
-              action: "CHAIN_PROJECT_OCCUPANCY_QUEUED",
-              entityName: "Occupancy",
-              syncRunId: job.data.syncRunId,
-              companyId: job.data.companyId,
-              organisationId: job.data.organisationId,
-              integrationSourceId: job.data.integrationSourceId,
-              contextJson: { propertyCount: propertyCodes.length }
-            }
-          );
+          const shouldProjectAnalysis = job.data.projectOccupancyAnalysis === true;
+          const shouldUpdateReforecast = job.data.updateReforecast === true;
 
-          for (const propertyCode of propertyCodes) {
-            const numericId = Number.parseInt(propertyCode, 10);
-            const property = await prisma.property.findFirst({
-              where: {
+          if (!shouldProjectAnalysis && !shouldUpdateReforecast) {
+            await logger.info(
+              `resident_retention transformation completed; skipping occupancy projection (projectOccupancyAnalysis=false, updateReforecast=false)`,
+              {
+                action: "CHAIN_PROJECT_OCCUPANCY_SKIPPED_OPTIONAL",
+                entityName: "Occupancy",
+                syncRunId: job.data.syncRunId,
                 companyId: job.data.companyId,
                 organisationId: job.data.organisationId,
-                isDisabled: false,
-                OR: [
-                  { code: propertyCode },
-                  ...(Number.isInteger(numericId) && numericId > 0 ? [{ externalId: numericId }] : [])
-                ]
-              },
-              select: {
-                id: true,
-                code: true,
-                budgetYear: true
+                integrationSourceId: job.data.integrationSourceId
               }
-            });
+            );
+          } else {
+            const propertyCodes = await resolvePropertyCodesForReport(job.data);
+            await logger.info(
+              `resident_retention transformation completed; triggering occupancy projection for ${propertyCodes.length} property(s) [projectOccupancyAnalysis=${shouldProjectAnalysis}, updateReforecast=${shouldUpdateReforecast}]`,
+              {
+                action: "CHAIN_PROJECT_OCCUPANCY_QUEUED",
+                entityName: "Occupancy",
+                syncRunId: job.data.syncRunId,
+                companyId: job.data.companyId,
+                organisationId: job.data.organisationId,
+                integrationSourceId: job.data.integrationSourceId,
+                contextJson: {
+                  propertyCount: propertyCodes.length,
+                  projectOccupancyAnalysis: shouldProjectAnalysis,
+                  updateReforecast: shouldUpdateReforecast
+                }
+              }
+            );
 
-            if (property) {
-              const budgetYear =
-                job.data.fiscalYear ?? property.budgetYear ?? new Date().getUTCFullYear();
-
-              await projectOccupancyFromReportsQueue.add(
-                "project-occupancy-from-reports",
-                {
+            for (const propertyCode of propertyCodes) {
+              const numericId = Number.parseInt(propertyCode, 10);
+              const property = await prisma.property.findFirst({
+                where: {
                   companyId: job.data.companyId,
                   organisationId: job.data.organisationId,
-                  integrationSourceId: job.data.integrationSourceId,
-                  entityName: "Occupancy",
-                  propertyId: property.id,
-                  budgetYear,
-                  ...(job.data.updateReforecast !== undefined ? { updateReforecast: job.data.updateReforecast } : {}),
-                  ...(job.data.reforecastPostMonth ? { reforecastPostMonth: job.data.reforecastPostMonth } : {})
+                  isDisabled: false,
+                  OR: [
+                    { code: propertyCode },
+                    ...(Number.isInteger(numericId) && numericId > 0 ? [{ externalId: numericId }] : [])
+                  ]
                 },
-                {
-                  attempts: 3,
-                  backoff: {
-                    type: "exponential",
-                    delay: 10000
+                select: {
+                  id: true,
+                  code: true,
+                  budgetYear: true
+                }
+              });
+
+              if (property) {
+                const budgetYear =
+                  job.data.fiscalYear ?? property.budgetYear ?? new Date().getUTCFullYear();
+
+                await projectOccupancyFromReportsQueue.add(
+                  "project-occupancy-from-reports",
+                  {
+                    companyId: job.data.companyId,
+                    organisationId: job.data.organisationId,
+                    integrationSourceId: job.data.integrationSourceId,
+                    entityName: "Occupancy",
+                    propertyId: property.id,
+                    budgetYear,
+                    ...(job.data.updateReforecast !== undefined ? { updateReforecast: job.data.updateReforecast } : {}),
+                    ...(job.data.reforecastPostMonth ? { reforecastPostMonth: job.data.reforecastPostMonth } : {}),
+                    ...(job.data.projectOccupancyAnalysis !== undefined ? { projectOccupancyAnalysis: job.data.projectOccupancyAnalysis } : {})
                   },
-                  removeOnComplete: 100,
-                  removeOnFail: 1000
-                }
-              );
-            } else {
-              await logger.warn(
-                `Property not found for code: ${propertyCode}; skipping occupancy projection`,
-                {
-                  action: "CHAIN_PROJECT_OCCUPANCY_SKIPPED",
-                  entityName: "Occupancy",
-                  syncRunId: job.data.syncRunId,
-                  companyId: job.data.companyId,
-                  contextJson: { propertyCode }
-                }
-              );
+                  {
+                    attempts: 3,
+                    backoff: {
+                      type: "exponential",
+                      delay: 10000
+                    },
+                    removeOnComplete: 100,
+                    removeOnFail: 1000
+                  }
+                );
+              } else {
+                await logger.warn(
+                  `Property not found for code: ${propertyCode}; skipping occupancy projection`,
+                  {
+                    action: "CHAIN_PROJECT_OCCUPANCY_SKIPPED",
+                    entityName: "Occupancy",
+                    syncRunId: job.data.syncRunId,
+                    companyId: job.data.companyId,
+                    contextJson: { propertyCode }
+                  }
+                );
+              }
             }
           }
         }

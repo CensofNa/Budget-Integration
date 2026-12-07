@@ -15,5 +15,6 @@ export class SyncReportDataRequestDto {
     updateFiscalConfig;
     updateReforecast;
     reforecastPostMonth;
+    projectOccupancyAnalysis;
 }
 //# sourceMappingURL=sync-report-data-request.dto.js.map

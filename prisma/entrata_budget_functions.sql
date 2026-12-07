@@ -22,6 +22,7 @@ BEGIN
         p.organisation_id,
         COALESCE(p.property_code, '') AS property_code,
         p.property_name,
+        COALESCE(p.owner_name, '') AS owner_name,
         p.coa_template_id,
         pb.fiscal_year AS budget_fiscal_year,
         pb.source_budget_id,
@@ -39,17 +40,6 @@ BEGIN
         LIMIT 1
       ) pb ON true
       WHERE p.id = p_property_id
-      LIMIT 1
-    ),
-    snapshot_info AS (
-      SELECT 
-        bs.snapshot_id,
-        bs.fiscal_year,
-        bs.snapshot_type
-      FROM public.budget_snapshots bs
-      WHERE bs.property_id = p_property_id
-        AND bs.snapshot_type = 'WORKING_BUDGET'
-      ORDER BY CASE WHEN bs.fiscal_year = p_fiscal_year THEN 0 ELSE 1 END, bs.fiscal_year DESC
       LIMIT 1
     ),
     property_rehab AS (
@@ -187,178 +177,134 @@ BEGIN
         COALESCE(SUM((c1 + c2 + c3 + c4 + c5 + c6 + c7 + c8 + c9 + c10 + c11 + c12) * increase_rent), 0) AS full_year_amount
       FROM rehab_cohorts
     ),
-    calc_lines_aggregated AS (
-      SELECT 
-        COALESCE(root_coa.account_code, bcl.account_code) AS account_code,
-        SUM(COALESCE(bcl.jan_amount, 0)) AS jan_amount,
-        SUM(COALESCE(bcl.feb_amount, 0)) AS feb_amount,
-        SUM(COALESCE(bcl.mar_amount, 0)) AS mar_amount,
-        SUM(COALESCE(bcl.apr_amount, 0)) AS apr_amount,
-        SUM(COALESCE(bcl.may_amount, 0)) AS may_amount,
-        SUM(COALESCE(bcl.jun_amount, 0)) AS jun_amount,
-        SUM(COALESCE(bcl.jul_amount, 0)) AS jul_amount,
-        SUM(COALESCE(bcl.aug_amount, 0)) AS aug_amount,
-        SUM(COALESCE(bcl.sep_amount, 0)) AS sep_amount,
-        SUM(COALESCE(bcl.oct_amount, 0)) AS oct_amount,
-        SUM(COALESCE(bcl.nov_amount, 0)) AS nov_amount,
-        SUM(COALESCE(bcl.dec_amount, 0)) AS dec_amount,
-        SUM(COALESCE(bcl.full_year_amount, 0)) AS full_year_amount
-      FROM public.budget_calc_lines bcl
-      JOIN snapshot_info si ON si.snapshot_id = bcl.snapshot_id
-      JOIN property_info pi ON true
-      LEFT JOIN public.coa_template_overrides cto 
-        ON cto.template_id = pi.coa_template_id 
-       AND (cto.coa_id = bcl.coa_id OR cto.account_code = bcl.account_code)
-       AND cto.is_active = true
-       AND cto.mapped_default_coa_id IS NOT NULL
-      LEFT JOIN public.chart_of_accounts root_coa 
-        ON root_coa.coa_id = cto.mapped_default_coa_id
-      WHERE bcl.line_type = 'ACCOUNT'
-        AND COALESCE(root_coa.account_code, bcl.account_code) IS NOT NULL
-      GROUP BY COALESCE(root_coa.account_code, bcl.account_code)
-    ),
-    profit_loss_adjustments_aggregated AS (
-      SELECT 
-        COALESCE(root_coa.account_code, pla.account_code) AS account_code,
-        SUM(COALESCE(pla.jan_amount, 0)) AS jan_amount,
-        SUM(COALESCE(pla.feb_amount, 0)) AS feb_amount,
-        SUM(COALESCE(pla.mar_amount, 0)) AS mar_amount,
-        SUM(COALESCE(pla.apr_amount, 0)) AS apr_amount,
-        SUM(COALESCE(pla.may_amount, 0)) AS may_amount,
-        SUM(COALESCE(pla.jun_amount, 0)) AS jun_amount,
-        SUM(COALESCE(pla.jul_amount, 0)) AS jul_amount,
-        SUM(COALESCE(pla.aug_amount, 0)) AS aug_amount,
-        SUM(COALESCE(pla.sep_amount, 0)) AS sep_amount,
-        SUM(COALESCE(pla.oct_amount, 0)) AS oct_amount,
-        SUM(COALESCE(pla.nov_amount, 0)) AS nov_amount,
-        SUM(COALESCE(pla.dec_amount, 0)) AS dec_amount,
-        SUM(COALESCE(pla.full_year_amount, 0)) AS full_year_amount
-      FROM public.profit_loss_adjustments pla
-      JOIN snapshot_info si ON si.snapshot_id = pla.snapshot_id
-      JOIN property_info pi ON true
-      LEFT JOIN public.coa_template_overrides cto 
-        ON cto.template_id = pi.coa_template_id 
-       AND (cto.coa_id = pla.coa_id OR cto.account_code = pla.account_code)
-       AND cto.is_active = true
-       AND cto.mapped_default_coa_id IS NOT NULL
-      LEFT JOIN public.chart_of_accounts root_coa 
-        ON root_coa.coa_id = cto.mapped_default_coa_id
-      WHERE COALESCE(root_coa.account_code, pla.account_code) IS NOT NULL
-      GROUP BY COALESCE(root_coa.account_code, pla.account_code)
-    ),
-    property_coa AS (
-      -- 1. OPERATING: standard P&L accounts via fn_get_coa_for_property (respects template exclusions)
-      -- Map to default COA when a template override exists so Entrata receives the default GL account
-      SELECT 
-        COALESCE(root_coa.coa_id, coa.coa_id) AS coa_id,
-        COALESCE(root_coa.account_code, coa.account_code) AS account_code,
-        COALESCE(root_coa.account_name, coa.account_name) AS account_name
+    screen_lines AS (
+      SELECT
+        sl.coa_id,
+        COALESCE(root_coa.account_code, sl.account_code)::varchar AS mapped_account_code,
+        sl.account_code::varchar AS account_code,
+        sl.account_name::varchar AS account_name,
+        sl.type_name::varchar AS type_name,
+        sl.head_name::varchar AS head_name,
+        sl.group_name::varchar AS group_name,
+        (COALESCE(sl.jan_amount, 0) + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') AND sl.account_code = '41100' THEN COALESCE(rla.jan_amount, 0) ELSE 0 END) AS jan_amount,
+        (COALESCE(sl.feb_amount, 0) + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') AND sl.account_code = '41100' THEN COALESCE(rla.feb_amount, 0) ELSE 0 END) AS feb_amount,
+        (COALESCE(sl.mar_amount, 0) + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') AND sl.account_code = '41100' THEN COALESCE(rla.mar_amount, 0) ELSE 0 END) AS mar_amount,
+        (COALESCE(sl.apr_amount, 0) + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') AND sl.account_code = '41100' THEN COALESCE(rla.apr_amount, 0) ELSE 0 END) AS apr_amount,
+        (COALESCE(sl.may_amount, 0) + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') AND sl.account_code = '41100' THEN COALESCE(rla.may_amount, 0) ELSE 0 END) AS may_amount,
+        (COALESCE(sl.jun_amount, 0) + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') AND sl.account_code = '41100' THEN COALESCE(rla.jun_amount, 0) ELSE 0 END) AS jun_amount,
+        (COALESCE(sl.jul_amount, 0) + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') AND sl.account_code = '41100' THEN COALESCE(rla.jul_amount, 0) ELSE 0 END) AS jul_amount,
+        (COALESCE(sl.aug_amount, 0) + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') AND sl.account_code = '41100' THEN COALESCE(rla.aug_amount, 0) ELSE 0 END) AS aug_amount,
+        (COALESCE(sl.sep_amount, 0) + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') AND sl.account_code = '41100' THEN COALESCE(rla.sep_amount, 0) ELSE 0 END) AS sep_amount,
+        (COALESCE(sl.oct_amount, 0) + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') AND sl.account_code = '41100' THEN COALESCE(rla.oct_amount, 0) ELSE 0 END) AS oct_amount,
+        (COALESCE(sl.nov_amount, 0) + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') AND sl.account_code = '41100' THEN COALESCE(rla.nov_amount, 0) ELSE 0 END) AS nov_amount,
+        (COALESCE(sl.dec_amount, 0) + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') AND sl.account_code = '41100' THEN COALESCE(rla.dec_amount, 0) ELSE 0 END) AS dec_amount,
+        (COALESCE(sl.full_year_amount, 0) + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') AND sl.account_code = '41100' THEN COALESCE(rla.full_year_amount, 0) ELSE 0 END) AS full_year_amount
       FROM property_info pi
-      CROSS JOIN LATERAL public.fn_get_coa_for_property(pi.company_id, pi.organisation_id, pi.property_id, NULL) coa
-      LEFT JOIN public.coa_template_overrides cto 
-        ON cto.template_id = pi.coa_template_id 
-       AND (cto.coa_id = coa.coa_id OR cto.account_code = coa.account_code)
+      CROSS JOIN LATERAL public.fn_get_profit_loss_screen_lines(
+        pi.company_id,
+        pi.organisation_id,
+        pi.property_id,
+        p_fiscal_year,
+        'BUDGET',
+        true,
+        ARRAY['Accounts Receivable', 'Cash', 'Fixed Assets']::text[]
+      ) sl
+      LEFT JOIN rehab_lift_aggregated rla ON rla.account_code = sl.account_code
+      LEFT JOIN public.coa_template_overrides cto
+        ON cto.template_id = pi.coa_template_id
+       AND (cto.coa_id = sl.coa_id OR cto.account_code = sl.account_code)
        AND cto.is_active = true
        AND cto.mapped_default_coa_id IS NOT NULL
-      LEFT JOIN public.chart_of_accounts root_coa 
+      LEFT JOIN public.chart_of_accounts root_coa
         ON root_coa.coa_id = cto.mapped_default_coa_id
-      WHERE upper(p_budget_scope) = 'OPERATING'
-        AND coa.head_name IN ('Income', 'Operating Expenses', 'Non Operating Income/Expenses')
-
-      UNION ALL
-
-      -- 2. CAPEX: Capital / Balance Sheet Asset accounts (bypasses template exclusions, matching fn_get_budget_screen_lines)
-      SELECT 
-        coa.coa_id,
-        COALESCE(ovr.account_code, coa.account_code)::varchar AS account_code,
-        COALESCE(ovr.account_name, coa.account_name)::varchar AS account_name
-      FROM property_info pi
-      JOIN public.chart_of_accounts coa 
-        ON coa.company_id = pi.company_id 
-       AND coa.organisation_id = pi.organisation_id
-      LEFT JOIN public.coa_template_overrides ovr
-        ON ovr.coa_id          = coa.coa_id
-       AND ovr.template_id     = pi.coa_template_id
-       AND ovr.company_id      = coa.company_id
-       AND ovr.organisation_id = coa.organisation_id
-       AND ovr.is_active       = true
-      JOIN public.coa_account_groups grp
-        ON grp.group_id        = COALESCE(ovr.group_id, coa.group_id)
-       AND grp.company_id      = coa.company_id
-       AND grp.organisation_id = coa.organisation_id
-      JOIN public.coa_account_heads head
-        ON head.head_id        = COALESCE(ovr.head_id, grp.head_id)
-       AND head.company_id     = coa.company_id
-       AND head.organisation_id = coa.organisation_id
-      JOIN public.coa_account_types typ
-        ON typ.type_id         = COALESCE(ovr.type_id, head.type_id)
-       AND typ.company_id      = coa.company_id
-       AND typ.organisation_id = coa.organisation_id
-      WHERE upper(p_budget_scope) = 'CAPEX'
-        AND (
-            typ.type_name = 'Assets'
-            OR grp.group_code IN ('FA', 'CSH', 'OCA', 'AR', 'PED', 'OA')
+      WHERE (
+        upper(p_budget_scope) IN ('OPERATING', 'ALL')
+        OR (
+          upper(p_budget_scope) = 'CAPEX'
+          AND (
+            sl.type_name = 'Assets'
+            OR sl.group_name IN ('Fixed Assets', 'Cash', 'Accounts Receivable')
+          )
         )
-
-      UNION ALL
-
-      -- 3. ALL: full chart of accounts
-      SELECT 
-        coa.coa_id,
-        coa.account_code,
-        coa.account_name
-      FROM property_info pi
-      JOIN public.chart_of_accounts coa ON coa.company_id = pi.company_id
-      WHERE upper(p_budget_scope) = 'ALL'
+      )
     ),
     all_coa_lines AS (
       SELECT 
-        pcoa.account_code,
-        COALESCE(ga.account_name, pcoa.account_name) AS account_name,
-        ga.source_gl_account_id,
-        (COALESCE(cla.jan_amount, 0) + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(plaa.jan_amount, 0) ELSE 0 END + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(rla.jan_amount, 0) ELSE 0 END) AS jan_amount,
-        (COALESCE(cla.feb_amount, 0) + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(plaa.feb_amount, 0) ELSE 0 END + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(rla.feb_amount, 0) ELSE 0 END) AS feb_amount,
-        (COALESCE(cla.mar_amount, 0) + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(plaa.mar_amount, 0) ELSE 0 END + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(rla.mar_amount, 0) ELSE 0 END) AS mar_amount,
-        (COALESCE(cla.apr_amount, 0) + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(plaa.apr_amount, 0) ELSE 0 END + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(rla.apr_amount, 0) ELSE 0 END) AS apr_amount,
-        (COALESCE(cla.may_amount, 0) + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(plaa.may_amount, 0) ELSE 0 END + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(rla.may_amount, 0) ELSE 0 END) AS may_amount,
-        (COALESCE(cla.jun_amount, 0) + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(plaa.jun_amount, 0) ELSE 0 END + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(rla.jun_amount, 0) ELSE 0 END) AS jun_amount,
-        (COALESCE(cla.jul_amount, 0) + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(plaa.jul_amount, 0) ELSE 0 END + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(rla.jul_amount, 0) ELSE 0 END) AS jul_amount,
-        (COALESCE(cla.aug_amount, 0) + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(plaa.aug_amount, 0) ELSE 0 END + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(rla.aug_amount, 0) ELSE 0 END) AS aug_amount,
-        (COALESCE(cla.sep_amount, 0) + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(plaa.sep_amount, 0) ELSE 0 END + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(rla.sep_amount, 0) ELSE 0 END) AS sep_amount,
-        (COALESCE(cla.oct_amount, 0) + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(plaa.oct_amount, 0) ELSE 0 END + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(rla.oct_amount, 0) ELSE 0 END) AS oct_amount,
-        (COALESCE(cla.nov_amount, 0) + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(plaa.nov_amount, 0) ELSE 0 END + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(rla.nov_amount, 0) ELSE 0 END) AS nov_amount,
-        (COALESCE(cla.dec_amount, 0) + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(plaa.dec_amount, 0) ELSE 0 END + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(rla.dec_amount, 0) ELSE 0 END) AS dec_amount,
-        (
-          (COALESCE(cla.jan_amount, 0) + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(plaa.jan_amount, 0) ELSE 0 END + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(rla.jan_amount, 0) ELSE 0 END) +
-          (COALESCE(cla.feb_amount, 0) + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(plaa.feb_amount, 0) ELSE 0 END + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(rla.feb_amount, 0) ELSE 0 END) +
-          (COALESCE(cla.mar_amount, 0) + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(plaa.mar_amount, 0) ELSE 0 END + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(rla.mar_amount, 0) ELSE 0 END) +
-          (COALESCE(cla.apr_amount, 0) + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(plaa.apr_amount, 0) ELSE 0 END + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(rla.apr_amount, 0) ELSE 0 END) +
-          (COALESCE(cla.may_amount, 0) + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(plaa.may_amount, 0) ELSE 0 END + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(rla.may_amount, 0) ELSE 0 END) +
-          (COALESCE(cla.jun_amount, 0) + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(plaa.jun_amount, 0) ELSE 0 END + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(rla.jun_amount, 0) ELSE 0 END) +
-          (COALESCE(cla.jul_amount, 0) + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(plaa.jul_amount, 0) ELSE 0 END + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(rla.jul_amount, 0) ELSE 0 END) +
-          (COALESCE(cla.aug_amount, 0) + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(plaa.aug_amount, 0) ELSE 0 END + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(rla.aug_amount, 0) ELSE 0 END) +
-          (COALESCE(cla.sep_amount, 0) + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(plaa.sep_amount, 0) ELSE 0 END + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(rla.sep_amount, 0) ELSE 0 END) +
-          (COALESCE(cla.oct_amount, 0) + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(plaa.oct_amount, 0) ELSE 0 END + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(rla.oct_amount, 0) ELSE 0 END) +
-          (COALESCE(cla.nov_amount, 0) + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(plaa.nov_amount, 0) ELSE 0 END + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(rla.nov_amount, 0) ELSE 0 END) +
-          (COALESCE(cla.dec_amount, 0) + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(plaa.dec_amount, 0) ELSE 0 END + CASE WHEN upper(p_budget_scope) IN ('OPERATING', 'ALL') THEN COALESCE(rla.dec_amount, 0) ELSE 0 END)
-        ) AS full_year_amount
-      FROM property_coa pcoa
-      LEFT JOIN calc_lines_aggregated cla ON cla.account_code = pcoa.account_code
-      LEFT JOIN profit_loss_adjustments_aggregated plaa ON plaa.account_code = pcoa.account_code
-      LEFT JOIN rehab_lift_aggregated rla ON rla.account_code = pcoa.account_code
+        COALESCE(ga_direct.account_number, ga_mapped.account_number, sl.account_code) AS account_code,
+        COALESCE(ga_direct.account_name, ga_mapped.account_name, sl.account_name) AS account_name,
+        COALESCE(ga_direct.source_gl_account_id, ga_mapped.source_gl_account_id) AS source_gl_account_id,
+        sl.jan_amount,
+        sl.feb_amount,
+        sl.mar_amount,
+        sl.apr_amount,
+        sl.may_amount,
+        sl.jun_amount,
+        sl.jul_amount,
+        sl.aug_amount,
+        sl.sep_amount,
+        sl.oct_amount,
+        sl.nov_amount,
+        sl.dec_amount,
+        sl.full_year_amount
+      FROM screen_lines sl
+      CROSS JOIN property_info pi
       LEFT JOIN LATERAL (
-        SELECT ga_inner.source_gl_account_id, ga_inner.account_name
+        SELECT ga_inner.source_gl_account_id, ga_inner.account_number, ga_inner.account_name
         FROM public.gl_accounts ga_inner
-        WHERE ga_inner.account_number = pcoa.account_code
+        LEFT JOIN public.gl_trees gt ON gt.id = ga_inner.gl_tree_id
+        WHERE ga_inner.company_id = pi.company_id
+          AND ga_inner.organisation_id = pi.organisation_id
+          AND ga_inner.account_number = sl.account_code
           AND ga_inner.status = 'Enabled'
         ORDER BY 
-          CASE WHEN LOWER(ga_inner.account_name) = LOWER(pcoa.account_name) THEN 0 ELSE 1 END,
+          CASE
+            WHEN LOWER(TRIM(pi.owner_name)) = 'livano' THEN
+              CASE
+                WHEN gt.tree_name = 'LIV' THEN 0
+                WHEN COALESCE(gt.is_master_gl_tree, false) = true OR gt.tree_name = 'Master GL Tree' THEN 1
+                ELSE 2
+              END
+            ELSE
+              CASE
+                WHEN COALESCE(gt.is_master_gl_tree, false) = true OR gt.tree_name = 'Master GL Tree' THEN 0
+                ELSE 1
+              END
+          END,
+          CASE WHEN LOWER(ga_inner.account_name) = LOWER(sl.account_name) THEN 0 ELSE 1 END,
           ga_inner.updated_at DESC
         LIMIT 1
-      ) ga ON true
-      WHERE pcoa.account_code IS NOT NULL 
-        AND pcoa.account_code <> ''
-        AND ga.source_gl_account_id IS NOT NULL
+      ) ga_direct ON true
+      LEFT JOIN LATERAL (
+        SELECT ga_inner.source_gl_account_id, ga_inner.account_number, ga_inner.account_name
+        FROM public.gl_accounts ga_inner
+        LEFT JOIN public.gl_trees gt ON gt.id = ga_inner.gl_tree_id
+        WHERE ga_direct.source_gl_account_id IS NULL
+          AND sl.mapped_account_code <> sl.account_code
+          AND ga_inner.company_id = pi.company_id
+          AND ga_inner.organisation_id = pi.organisation_id
+          AND ga_inner.account_number = sl.mapped_account_code
+          AND ga_inner.status = 'Enabled'
+        ORDER BY 
+          CASE
+            WHEN LOWER(TRIM(pi.owner_name)) = 'livano' THEN
+              CASE
+                WHEN gt.tree_name = 'LIV' THEN 0
+                WHEN COALESCE(gt.is_master_gl_tree, false) = true OR gt.tree_name = 'Master GL Tree' THEN 1
+                ELSE 2
+              END
+            ELSE
+              CASE
+                WHEN COALESCE(gt.is_master_gl_tree, false) = true OR gt.tree_name = 'Master GL Tree' THEN 0
+                ELSE 1
+              END
+          END,
+          CASE WHEN LOWER(ga_inner.account_name) = LOWER(sl.account_name) THEN 0 ELSE 1 END,
+          ga_inner.updated_at DESC
+        LIMIT 1
+      ) ga_mapped ON true
+      WHERE sl.account_code IS NOT NULL 
+        AND sl.account_code <> ''
+        AND COALESCE(ga_direct.source_gl_account_id, ga_mapped.source_gl_account_id) IS NOT NULL
     ),
     deduped_gl_lines AS (
       SELECT 
