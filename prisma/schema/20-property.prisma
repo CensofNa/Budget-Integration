@@ -78,6 +78,7 @@ model Property {
   payrollBenefitAssumptionExclusions  PayrollBenefitAssumptionExcludedProperty[]
   payrollGlobalAssumptionExclusions   PayrollGlobalAssumptionExcludedProperty[]
   payrollPositionAssumptionExclusions PayrollPositionAssumptionExcludedProperty[]
+  assumptionCategoryExclusions        AssumptionCategoryExcludedProperty[]
   overtimeExclusions                  OvertimeExcludedProperty[]
   proformaScenarios                   ProformaScenario[]
   proformaDrivers                     ProformaDriver[]

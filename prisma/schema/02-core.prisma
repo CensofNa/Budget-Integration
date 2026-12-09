@@ -273,6 +273,10 @@ model Company {
   createdAt                      DateTime                      @default(now())
   updatedAt                      DateTime                      @updatedAt
   globalAssumptions              GlobalAssumption[]
+  globalAssumptionOwnerValues    GlobalAssumptionOwnerValue[]
+  calculationMethods             CalculationMethod[]
+  assumptionCategories           AssumptionCategory[]
+  assumptionCategoryOwnerValues  AssumptionCategoryOwnerValue[]
   periodicDrivers                PeriodicDriver[]
   proformaScenarios              ProformaScenario[]
   proformaComparableProperties   ProformaComparableProperty[]
@@ -299,8 +303,10 @@ model Company {
   integrationSources             IntegrationSource[]
   integrationSyncRuns            IntegrationSyncRun[]
   organisations                  Organisation[]                @relation("CompanyOrganisations")
-  payrollBenefitAssumptions      PayrollBenefitAssumption[]
-  payrollGlobalAssumptions       PayrollGlobalAssumption[]
+  payrollBenefitAssumptions           PayrollBenefitAssumption[]
+  payrollBenefitAssumptionOwnerValues PayrollBenefitAssumptionOwnerValue[]
+  payrollGlobalAssumptions            PayrollGlobalAssumption[]
+  payrollGlobalAssumptionOwnerValues  PayrollGlobalAssumptionOwnerValue[]
   payrollMethods                 PayrollMethod[]
   payrollPositionAssumptions     PayrollPositionAssumption[]
   payrollPositionOwnerValues     PayrollPositionOwnerValue[]
@@ -440,23 +446,155 @@ model GlobalAssumption {
   organisationId       String                             @map("organisation_id") @db.Uuid
   coaAccountId         String                             @map("coa_account_id") @db.Uuid
   description          String                             @map("description") @db.VarChar(250)
+  methodId             String?                            @map("method_id") @db.Uuid
   method               GlobalAssumptionMethod
   amount               Decimal                            @db.Decimal(18, 5)
   setupFeePerMonth     Decimal                            @map("setup_fee_per_month") @db.Decimal(18, 5)
   amountPostingMonth   Int?                               @map("amount_posting_month")
   setupFeePostingMonth Int?                               @map("setup_fee_posting_month")
+  commentTemplate      String?                            @map("comment_template") @db.Text
   updatedBy            String?                            @map("updated_by") @db.VarChar(100)
   createdAt            DateTime                           @default(now()) @map("created_at")
   updatedAt            DateTime                           @updatedAt @map("updated_at")
   company              Company                            @relation(fields: [companyId], references: [id], onDelete: Cascade)
   organisation         Organisation                       @relation("OrganisationGlobalAssumptions", fields: [organisationId], references: [id])
   coaAccount           CoaAccount                         @relation(fields: [coaAccountId], references: [id])
+  calculationMethod    CalculationMethod?                 @relation(fields: [methodId], references: [id])
   excludedProperties   GlobalAssumptionExcludedProperty[]
+  ownerValues          GlobalAssumptionOwnerValue[]
 
   @@index([companyId])
   @@index([coaAccountId])
   @@index([organisationId])
+  @@index([methodId])
   @@map("global_assumptions")
+}
+
+model GlobalAssumptionOwnerValue {
+  id                   String                 @id @default(uuid()) @db.Uuid
+  globalAssumptionId   String                 @map("global_assumption_id") @db.Uuid
+  companyId            String                 @map("company_id") @db.Uuid
+  organisationId       String                 @map("organisation_id") @db.Uuid
+  ownerName            String                 @map("owner_name") @db.VarChar(100)
+  methodId             String?                @map("method_id") @db.Uuid
+  method               GlobalAssumptionMethod
+  amount               Decimal                @db.Decimal(18, 5)
+  setupFeePerMonth     Decimal                @default(0) @map("setup_fee_per_month") @db.Decimal(18, 5)
+  amountPostingMonth   Int?                   @map("amount_posting_month")
+  setupFeePostingMonth Int?                   @map("setup_fee_posting_month")
+  commentTemplate      String?                @map("comment_template") @db.Text
+  updatedBy            String?                @map("updated_by") @db.VarChar(100)
+  createdAt            DateTime               @default(now()) @map("created_at")
+  updatedAt            DateTime               @updatedAt @map("updated_at")
+  globalAssumption     GlobalAssumption       @relation(fields: [globalAssumptionId], references: [id], onDelete: Cascade)
+  company              Company                @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  organisation         Organisation           @relation("OrganisationGlobalAssumptionOwnerValues", fields: [organisationId], references: [id])
+  calculationMethod    CalculationMethod?     @relation(fields: [methodId], references: [id])
+
+  @@unique([globalAssumptionId, ownerName])
+  @@index([globalAssumptionId])
+  @@index([companyId])
+  @@index([organisationId])
+  @@index([methodId])
+  @@map("global_assumption_owner_values")
+}
+
+model CalculationMethod {
+  id                           String                             @id @default(uuid()) @db.Uuid
+  companyId                    String                             @map("company_id") @db.Uuid
+  organisationId               String                             @map("organisation_id") @db.Uuid
+  assumptionType               CalculationMethodType              @map("assumption_type")
+  code                         String                             @map("code") @db.VarChar(100)
+  name                         String                             @map("name") @db.VarChar(200)
+  valueCount                   Int                                @default(1) @map("value_count")
+  inputConfig                  Json?                              @map("input_config")
+  formulaAst                   Json?                              @map("formula_ast")
+  formulaDisplay               String?                            @map("formula_display")
+  isSystem                     Boolean                            @default(false) @map("is_system")
+  isActive                     Boolean                            @default(true) @map("is_active")
+  sortOrder                    Int                                @default(0) @map("sort_order")
+  createdAt                    DateTime                           @default(now()) @map("created_at")
+  updatedAt                    DateTime                           @updatedAt @map("updated_at")
+  company                      Company                            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  organisation                 Organisation                       @relation("OrganisationCalculationMethods", fields: [organisationId], references: [id])
+  globalAssumptions            GlobalAssumption[]
+  globalAssumptionOwnerValues  GlobalAssumptionOwnerValue[]
+  assumptionCategoryOwnerValues AssumptionCategoryOwnerValue[]
+
+  @@unique([organisationId, assumptionType, code])
+  @@index([companyId])
+  @@index([organisationId])
+  @@index([companyId, assumptionType, isActive])
+  @@map("calculation_methods")
+}
+
+model AssumptionCategory {
+  id                 String                             @id @default(uuid()) @db.Uuid
+  companyId          String                             @map("company_id") @db.Uuid
+  organisationId     String                             @map("organisation_id") @db.Uuid
+  scope              String                             @db.VarChar(50)
+  parentEntityId     String?                            @map("parent_entity_id") @db.Uuid
+  categoryKey        String                             @map("category_key") @db.VarChar(60)
+  categoryName       String                             @map("category_name") @db.VarChar(150)
+  unit               String                             @default("NUMBER") @db.VarChar(30)
+  isActive           Boolean                            @default(true) @map("is_active")
+  sortOrder          Int                                @default(0) @map("sort_order")
+  updatedBy          String?                            @map("updated_by") @db.VarChar(100)
+  createdAt          DateTime                           @default(now()) @map("created_at")
+  updatedAt          DateTime                           @updatedAt @map("updated_at")
+  company            Company                            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  organisation       Organisation                       @relation("OrganisationAssumptionCategories", fields: [organisationId], references: [id])
+  ownerValues        AssumptionCategoryOwnerValue[]
+  excludedProperties AssumptionCategoryExcludedProperty[]
+
+  @@unique([organisationId, scope, parentEntityId, categoryKey])
+  @@index([companyId, organisationId, scope])
+  @@index([parentEntityId])
+  @@map("assumption_categories")
+}
+
+model AssumptionCategoryOwnerValue {
+  id                  String             @id @default(uuid()) @db.Uuid
+  categoryId          String             @map("category_id") @db.Uuid
+  companyId           String             @map("company_id") @db.Uuid
+  organisationId      String             @map("organisation_id") @db.Uuid
+  ownerName           String             @map("owner_name") @db.VarChar(100)
+  value               Decimal            @default(0) @db.Decimal(18, 5)
+  coaAccountId        String?            @map("coa_account_id") @db.Uuid
+  calculationMethodId String?            @map("calculation_method_id") @db.Uuid
+  config              Json?
+  updatedBy           String?            @map("updated_by") @db.VarChar(100)
+  createdAt           DateTime           @default(now()) @map("created_at")
+  updatedAt           DateTime           @updatedAt @map("updated_at")
+  category            AssumptionCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  company             Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  organisation        Organisation       @relation("OrganisationAssumptionCategoryOwnerValues", fields: [organisationId], references: [id])
+  coaAccount          CoaAccount?        @relation("AssumptionCategoryOwnerValueCoaAccount", fields: [coaAccountId], references: [id])
+  calculationMethod   CalculationMethod? @relation(fields: [calculationMethodId], references: [id])
+
+  @@unique([categoryId, ownerName])
+  @@index([categoryId])
+  @@index([companyId, organisationId])
+  @@map("assumption_category_owner_values")
+}
+
+model AssumptionCategoryExcludedProperty {
+  id             String             @id @default(uuid()) @db.Uuid
+  categoryId     String             @map("category_id") @db.Uuid
+  companyId      String             @map("company_id") @db.Uuid
+  organisationId String             @map("organisation_id") @db.Uuid
+  propertyId     String             @map("property_id") @db.Uuid
+  propertyCode   String?            @map("property_code") @db.VarChar(100)
+  propertyName   String?            @map("property_name") @db.VarChar(255)
+  createdAt      DateTime           @default(now()) @map("created_at")
+  updatedAt      DateTime           @updatedAt @map("updated_at")
+  category       AssumptionCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  property       Property           @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@unique([categoryId, propertyId])
+  @@index([propertyId])
+  @@index([companyId, organisationId])
+  @@map("assumption_category_excluded_properties")
 }
 
 model GlobalAssumptionExcludedProperty {
@@ -521,8 +659,9 @@ model PayrollMethod {
   sortOrder          Int                        @default(0) @map("sort_order")
   createdAt          DateTime                   @default(now()) @map("created_at")
   updatedAt          DateTime                   @updatedAt @map("updated_at")
-  benefitAssumptions PayrollBenefitAssumption[]
-  company            Company                    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  benefitAssumptions           PayrollBenefitAssumption[]
+  benefitAssumptionOwnerValues PayrollBenefitAssumptionOwnerValue[]
+  company                      Company                            @relation(fields: [companyId], references: [id], onDelete: Cascade)
   organisation       Organisation               @relation("OrganisationPayrollMethods", fields: [organisationId], references: [id])
 
   @@unique([organisationId, code])
@@ -544,6 +683,7 @@ model PayrollBenefitAssumption {
   amountConfig         Json?                                      @map("amount_config")
   chargeConfig         Json?                                      @map("charge_config")
   hasMultipleInputLine Boolean                                    @default(false) @map("has_multiple_input_line")
+  commentTemplate      String?                                    @map("comment_template") @db.Text
   updatedBy            String?                                    @map("updated_by") @db.VarChar(100)
   createdAt            DateTime                                   @default(now()) @map("created_at")
   updatedAt            DateTime                                   @updatedAt @map("updated_at")
@@ -553,6 +693,7 @@ model PayrollBenefitAssumption {
   organisation         Organisation                               @relation("OrganisationPayrollBenefitAssumptions", fields: [organisationId], references: [id])
   excludedProperties   PayrollBenefitAssumptionExcludedProperty[]
   manualDefaults       PayrollBenefitAssumptionManualDefault[]
+  ownerValues          PayrollBenefitAssumptionOwnerValue[]
 
   @@unique([organisationId, coaAccountId])
   @@index([companyId])
@@ -560,6 +701,36 @@ model PayrollBenefitAssumption {
   @@index([coaAccountId])
   @@index([methodId])
   @@map("payroll_benefit_assumptions")
+}
+
+model PayrollBenefitAssumptionOwnerValue {
+  id                         String                   @id @default(uuid()) @db.Uuid
+  payrollBenefitAssumptionId String                   @map("payroll_benefit_assumption_id") @db.Uuid
+  companyId                  String                   @map("company_id") @db.Uuid
+  organisationId             String                   @map("organisation_id") @db.Uuid
+  ownerName                  String                   @map("owner_name") @db.VarChar(100)
+  methodId                   String?                  @map("method_id") @db.Uuid
+  amount1                    Decimal                  @map("amount_1") @db.Decimal(18, 5)
+  amount2                    Decimal?                 @map("amount_2") @db.Decimal(18, 5)
+  amount3                    Decimal?                 @map("amount_3") @db.Decimal(18, 5)
+  amountConfig               Json?                    @map("amount_config")
+  chargeConfig               Json?                    @map("charge_config")
+  exclusionConfig            Json?                    @map("exclusion_config")
+  commentTemplate            String?                  @map("comment_template") @db.Text
+  updatedBy                  String?                  @map("updated_by") @db.VarChar(100)
+  createdAt                  DateTime                 @default(now()) @map("created_at")
+  updatedAt                  DateTime                 @updatedAt @map("updated_at")
+  payrollBenefitAssumption   PayrollBenefitAssumption @relation(fields: [payrollBenefitAssumptionId], references: [id], onDelete: Cascade)
+  company                    Company                  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  organisation               Organisation             @relation("OrganisationPayrollBenefitAssumptionOwnerValues", fields: [organisationId], references: [id])
+  method                     PayrollMethod?           @relation(fields: [methodId], references: [id])
+
+  @@unique([payrollBenefitAssumptionId, ownerName])
+  @@index([payrollBenefitAssumptionId])
+  @@index([companyId])
+  @@index([organisationId])
+  @@index([methodId])
+  @@map("payroll_benefit_assumption_owner_values")
 }
 
 model PayrollBenefitAssumptionExcludedProperty {
@@ -570,6 +741,8 @@ model PayrollBenefitAssumptionExcludedProperty {
   propertyId                 String                   @map("property_id") @db.Uuid
   propertyCode               String?                  @map("property_code") @db.VarChar(100)
   propertyName               String?                  @map("property_name") @db.VarChar(255)
+  exclusionScope             AssumptionExclusionScope @default(FULL) @map("exclusion_scope")
+  exclusionConfig            Json?                    @map("exclusion_config")
   createdAt                  DateTime                 @default(now()) @map("created_at")
   updatedAt                  DateTime                 @updatedAt @map("updated_at")
   payrollBenefitAssumption   PayrollBenefitAssumption @relation(fields: [payrollBenefitAssumptionId], references: [id], onDelete: Cascade)
@@ -609,17 +782,41 @@ model PayrollGlobalAssumption {
   accountCode        String?                                   @map("account_code") @db.VarChar(50)
   value              Decimal                                   @default(0) @map("value") @db.Decimal(18, 5)
   sortOrder          Int                                       @default(0) @map("sort_order")
+  commentTemplate    String?                                   @map("comment_template") @db.Text
   updatedBy          String?                                   @map("updated_by") @db.VarChar(100)
   createdAt          DateTime                                  @default(now()) @map("created_at")
   updatedAt          DateTime                                  @updatedAt @map("updated_at")
   company            Company                                   @relation(fields: [companyId], references: [id], onDelete: Cascade)
   organisation       Organisation                              @relation("OrganisationPayrollGlobalAssumptions", fields: [organisationId], references: [id])
   excludedProperties PayrollGlobalAssumptionExcludedProperty[]
+  ownerValues        PayrollGlobalAssumptionOwnerValue[]
 
   @@unique([organisationId, key])
   @@index([companyId])
   @@index([organisationId])
   @@map("payroll_global_assumptions")
+}
+
+model PayrollGlobalAssumptionOwnerValue {
+  id                        String                  @id @default(uuid()) @db.Uuid
+  payrollGlobalAssumptionId String                  @map("payroll_global_assumption_id") @db.Uuid
+  companyId                 String                  @map("company_id") @db.Uuid
+  organisationId            String                  @map("organisation_id") @db.Uuid
+  ownerName                 String                  @map("owner_name") @db.VarChar(100)
+  value                     Decimal                 @default(0) @map("value") @db.Decimal(18, 5)
+  commentTemplate           String?                 @map("comment_template") @db.Text
+  updatedBy                 String?                 @map("updated_by") @db.VarChar(100)
+  createdAt                 DateTime                @default(now()) @map("created_at")
+  updatedAt                 DateTime                @updatedAt @map("updated_at")
+  payrollGlobalAssumption   PayrollGlobalAssumption @relation(fields: [payrollGlobalAssumptionId], references: [id], onDelete: Cascade)
+  company                   Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  organisation              Organisation            @relation("OrganisationPayrollGlobalAssumptionOwnerValues", fields: [organisationId], references: [id])
+
+  @@unique([payrollGlobalAssumptionId, ownerName])
+  @@index([payrollGlobalAssumptionId])
+  @@index([companyId])
+  @@index([organisationId])
+  @@map("payroll_global_assumption_owner_values")
 }
 
 model PayrollGlobalAssumptionExcludedProperty {
@@ -706,7 +903,9 @@ model PayrollPositionAssumption {
   positionName       String                                      @map("position_name") @db.VarChar(200)
   classification     String                                      @map("classification") @db.VarChar(100)
   active             Boolean                                     @default(true) @map("active")
-  viewBonusInfo      Boolean                                     @default(false) @map("view_bonus_info")
+  viewBonusInfo        Boolean                                     @default(false) @map("view_bonus_info")
+  commentTemplate      String?                                     @map("comment_template") @db.Text
+  bonusCommentTemplate String?                                     @map("bonus_comment_template") @db.Text
   sortOrder          Int                                         @default(0) @map("sort_order")
   updatedBy          String?                                     @map("updated_by") @db.VarChar(100)
   createdAt          DateTime                                    @default(now()) @map("created_at")
@@ -735,6 +934,8 @@ model PayrollPositionAssumptionExcludedProperty {
   propertyId                  String                    @map("property_id") @db.Uuid
   propertyCode                String?                   @map("property_code") @db.VarChar(100)
   propertyName                String?                   @map("property_name") @db.VarChar(255)
+  exclusionScope              AssumptionExclusionScope  @default(FULL) @map("exclusion_scope")
+  exclusionConfig             Json?                     @map("exclusion_config")
   salaryDetailSnapshot        Json?                     @map("salary_detail_snapshot")
   createdAt                   DateTime                  @default(now()) @map("created_at")
   updatedAt                   DateTime                  @updatedAt @map("updated_at")
@@ -756,20 +957,29 @@ model PayrollPositionOwnerValue {
   overtimeHoursPerMonth Decimal                   @default(0) @map("overtime_hours_per_month") @db.Decimal(18, 5)
   overheadSupportEmp    Decimal                   @default(0) @map("overhead_support_emp") @db.Decimal(18, 5)
   workersCompPercentage Decimal                   @default(0) @map("workers_comp_percentage") @db.Decimal(18, 5)
-  coaAccountId          String?                   @map("coa_account_id") @db.Uuid
-  updatedBy             String?                   @map("updated_by") @db.VarChar(100)
-  createdAt             DateTime                  @default(now()) @map("created_at")
-  updatedAt             DateTime                  @updatedAt @map("updated_at")
-  coaAccount            CoaAccount?               @relation("PayrollPositionOwnerValueCoaAccount", fields: [coaAccountId], references: [id])
-  company               Company                   @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  organisation          Organisation              @relation("OrganisationPayrollPositionOwnerValues", fields: [organisationId], references: [id])
-  position              PayrollPositionAssumption @relation(fields: [positionId], references: [id], onDelete: Cascade)
+  coaAccountId               String?                   @map("coa_account_id") @db.Uuid
+  coaAccountDetailItemId     String?                   @map("coa_account_detail_item_id") @db.Uuid
+  bonusCoaAccountId          String?                   @map("bonus_coa_account_id") @db.Uuid
+  bonusCoaAccountDetailItemId String?                  @map("bonus_coa_account_detail_item_id") @db.Uuid
+  updatedBy                  String?                   @map("updated_by") @db.VarChar(100)
+  createdAt                  DateTime                  @default(now()) @map("created_at")
+  updatedAt                  DateTime                  @updatedAt @map("updated_at")
+  coaAccount                 CoaAccount?               @relation("PayrollPositionOwnerValueCoaAccount", fields: [coaAccountId], references: [id])
+  coaAccountDetailItem       CoaAccountDetailItem?     @relation("PayrollPositionOwnerValueDetailItem", fields: [coaAccountDetailItemId], references: [detailItemId])
+  bonusCoaAccount            CoaAccount?               @relation("PayrollPositionOwnerValueBonusCoaAccount", fields: [bonusCoaAccountId], references: [id])
+  bonusCoaAccountDetailItem  CoaAccountDetailItem?     @relation("PayrollPositionOwnerValueBonusDetailItem", fields: [bonusCoaAccountDetailItemId], references: [detailItemId])
+  company                    Company                   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  organisation               Organisation              @relation("OrganisationPayrollPositionOwnerValues", fields: [organisationId], references: [id])
+  position                   PayrollPositionAssumption @relation(fields: [positionId], references: [id], onDelete: Cascade)
 
   @@unique([positionId, ownerName])
   @@index([positionId])
   @@index([companyId])
   @@index([organisationId])
   @@index([coaAccountId])
+  @@index([coaAccountDetailItemId])
+  @@index([bonusCoaAccountId])
+  @@index([bonusCoaAccountDetailItemId])
   @@map("payroll_position_owner_values")
 }
 
@@ -945,6 +1155,7 @@ model CoaAccount {
   exportFlag                     Boolean                       @default(false) @map("export_flag")
   requiredComment                Boolean                       @default(true) @map("required_comment")
   amountSign                     CoaAmountSign                 @default(POSITIVE) @map("amount_sign")
+  canonicalRole                  String?                       @map("canonical_role") @db.VarChar(50)
   notes                          String?                       @map("notes")
   updatedBy                      String?                       @map("updated_by") @db.VarChar(100)
   createdAt                      DateTime                      @default(now()) @map("created_at")
@@ -961,6 +1172,8 @@ model CoaAccount {
   payrollBenefitAssumptions      PayrollBenefitAssumption[]
   globalAssumptions              GlobalAssumption[]
   payrollPositionOwnerValues     PayrollPositionOwnerValue[]   @relation("PayrollPositionOwnerValueCoaAccount")
+  payrollPositionBonusOwnerValues PayrollPositionOwnerValue[]  @relation("PayrollPositionOwnerValueBonusCoaAccount")
+  assumptionCategoryOwnerValues  AssumptionCategoryOwnerValue[] @relation("AssumptionCategoryOwnerValueCoaAccount")
   budgetCalcLineChanges          BudgetCalcLineChange[]
   budgetLineDetailChanges        BudgetLineDetailChange[]
   coaTemplateExclusions          CoaTemplateExclusion[]
@@ -978,7 +1191,55 @@ model CoaAccount {
   @@index([headId])
   @@index([groupId])
   @@index([methodId])
+  @@index([canonicalRole])
   @@map("chart_of_accounts")
+}
+
+model CoaCanonicalRule {
+  id                    String   @id @default(uuid()) @map("rule_id") @db.Uuid
+  canonicalKey          String   @unique @map("canonical_key") @db.VarChar(50)
+  canonicalName         String   @map("canonical_name") @db.VarChar(150)
+  screenTrigger         String   @map("screen_trigger") @db.VarChar(255)
+  driverLabel           String   @map("driver_label") @db.VarChar(255)
+  formulaTemplate       String   @map("formula_template") @db.Text
+  upstreamDependencies  Json     @default("[]") @map("upstream_dependencies")
+  requiredDrivers       Json     @default("[]") @map("required_drivers")
+  defaultTier           Int      @default(1) @map("default_tier")
+  formulaEngineKey      String   @map("formula_engine_key") @db.VarChar(100)
+  formulaAst            Json?    @map("formula_ast")
+  isActive              Boolean  @default(true) @map("is_active")
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  @@index([screenTrigger])
+  @@map("coa_canonical_rules")
+}
+
+model BudgetCalcAuditLog {
+  id              String   @id @default(uuid()) @map("audit_id") @db.Uuid
+  batchId         String   @map("batch_id") @db.Uuid
+  snapshotId      String?  @map("snapshot_id") @db.Uuid
+  changeSetNo     Int?     @map("change_set_no")
+  sourceScreen    String   @map("source_screen") @db.VarChar(50)
+  companyId       String   @map("company_id") @db.Uuid
+  organisationId  String   @map("organisation_id") @db.Uuid
+  propertyId      String   @map("property_id") @db.Uuid
+  fiscalYear      Int      @map("fiscal_year")
+  accountCode     String   @map("account_code") @db.VarChar(20)
+  accountName     String?  @map("account_name") @db.VarChar(250)
+  engineType      String   @map("engine_type") @db.VarChar(30)
+  monthlyAmounts  Json     @map("monthly_amounts")
+  fullYearAmount  Decimal? @map("full_year_amount") @db.Decimal(18, 2)
+  executionTimeMs Decimal? @map("execution_time_ms") @db.Decimal(10, 2)
+  createdBy       String?  @map("created_by") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedBy       String?  @map("updated_by") @db.Uuid
+  updatedAt       DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@index([batchId, accountCode])
+  @@index([propertyId, accountCode, createdAt(sort: Desc)])
+  @@index([engineType])
+  @@map("budget_calc_audit_log")
 }
 
 model CoaTemplate {
@@ -1137,6 +1398,8 @@ model CoaAccountDetailItem {
   lineDetails                            BudgetLineDetail[]
   lineDetailChanges                      BudgetLineDetailChange[]
   payrollBenefitAssumptionManualDefaults PayrollBenefitAssumptionManualDefault[]
+  payrollPositionOwnerValues             PayrollPositionOwnerValue[]             @relation("PayrollPositionOwnerValueDetailItem")
+  payrollPositionBonusOwnerValues        PayrollPositionOwnerValue[]             @relation("PayrollPositionOwnerValueBonusDetailItem")
 
   @@unique([coaId, accountCode, accountName], map: "uq_coa_account_detail_items_code_name")
   @@map("coa_account_detail_items")
@@ -1248,9 +1511,15 @@ model Organisation {
   parentOrganisation           Organisation?                 @relation("OrganisationHierarchy", fields: [parentOrganisationId], references: [id], onDelete: Cascade)
   childOrganisations           Organisation[]                @relation("OrganisationHierarchy")
   organisationStates           OrganisationStates[]
-  globalAssumptions            GlobalAssumption[]            @relation("OrganisationGlobalAssumptions")
-  payrollBenefitAssumptions    PayrollBenefitAssumption[]    @relation("OrganisationPayrollBenefitAssumptions")
-  payrollGlobalAssumptions     PayrollGlobalAssumption[]     @relation("OrganisationPayrollGlobalAssumptions")
+  globalAssumptions                   GlobalAssumption[]                   @relation("OrganisationGlobalAssumptions")
+  globalAssumptionOwnerValues         GlobalAssumptionOwnerValue[]         @relation("OrganisationGlobalAssumptionOwnerValues")
+  calculationMethods                  CalculationMethod[]                  @relation("OrganisationCalculationMethods")
+  assumptionCategories                AssumptionCategory[]                 @relation("OrganisationAssumptionCategories")
+  assumptionCategoryOwnerValues       AssumptionCategoryOwnerValue[]       @relation("OrganisationAssumptionCategoryOwnerValues")
+  payrollBenefitAssumptions           PayrollBenefitAssumption[]           @relation("OrganisationPayrollBenefitAssumptions")
+  payrollBenefitAssumptionOwnerValues PayrollBenefitAssumptionOwnerValue[] @relation("OrganisationPayrollBenefitAssumptionOwnerValues")
+  payrollGlobalAssumptions            PayrollGlobalAssumption[]            @relation("OrganisationPayrollGlobalAssumptions")
+  payrollGlobalAssumptionOwnerValues  PayrollGlobalAssumptionOwnerValue[]  @relation("OrganisationPayrollGlobalAssumptionOwnerValues")
   payrollMethods               PayrollMethod[]               @relation("OrganisationPayrollMethods")
   payrollPositionAssumptions   PayrollPositionAssumption[]   @relation("OrganisationPayrollPositionAssumptions")
   payrollPositionOwnerValues   PayrollPositionOwnerValue[]   @relation("OrganisationPayrollPositionOwnerValues")

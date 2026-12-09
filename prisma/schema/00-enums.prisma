@@ -246,3 +246,14 @@ enum EmailDeliveryStatus {
   SKIPPED
 }
 
+enum AssumptionExclusionScope {
+  FULL
+  PARTIAL
+}
+
+enum CalculationMethodType {
+  GLOBAL
+  PAYROLL_BENEFIT
+  PROFORMA
+}
+
